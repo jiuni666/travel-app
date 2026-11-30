@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>旅游路线规划器 · v0.1</title>
+<!-- 高德配置：必须先于 loader.js 加载（内部会设置 window._AMapSecurityConfig） -->
+<script src="config.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 20px 48px;
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    background: #f6f6f4; color: #23231f;
+    font-size: 14px; line-height: 1.6;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 6px; }
+  .sub { color: #6b6b63; font-size: 13px; margin: 0 0 20px; }
+  .grid { display: grid; grid-template-columns: 340px 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  .card {
+    background: #fff; border: 1px solid #e2e1da; border-radius: 12px;
+    padding: 16px; margin-bottom: 16px;
+  }
+  .card h2 { font-size: 14px; font-weight: 600; margin: 0 0 12px; color: #23231f; }
+  label { display: block; font-size: 13px; color: #57574f; margin: 12px 0 4px; }
+  label:first-of-type { margin-top: 0; }
+  textarea, input, select {
+    width: 100%; font-family: inherit; font-size: 13px; color: #23231f;
+    background: #fbfbf9; border: 1px solid #dcdbd3; border-radius: 8px;
+    padding: 9px 10px; outline: none;
+  }
+  textarea { min-height: 190px; resize: vertical; line-height: 1.7; }
+  textarea:focus, input:focus, select:focus { border-color: #8a8780; background: #fff; }
+  .row { display: flex; gap: 10px; }
+  .row > * { flex: 1; }
+  .check { display: flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 13px; color: #57574f; }
+  .check input { width: auto; }
+  button {
+    font-family: inherit; font-size: 14px; font-weight: 500; cursor: pointer;
+    border-radius: 8px; padding: 10px 16px; border: 1px solid transparent;
+  }
+  .primary { background: #23231f; color: #fff; width: 100%; margin-top: 14px; }
+  .primary:hover { background: #3c3c35; }
+  .ghost {
+    background: #fff; color: #57574f; border-color: #dcdbd3;
+    font-size: 12px; padding: 6px 10px;
+  }
+  .ghost:hover { background: #f2f1ec; }
+  .toolbar { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .stat { display: flex; gap: 20px; flex-wrap: wrap; margin-bottom: 4px; }
+  .stat div { }
+  .stat .k { font-size: 12px; color: #75756c; }
+  .stat .v { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+  .stat .u { font-size: 12px; color: #75756c; margin-left: 2px; }
+  ol.route { list-style: none; margin: 0; padding: 0; counter-reset: step; }
+  ol.route > li {
+    position: relative; padding: 0 0 0 34px; margin-bottom: 2px;
+  }
+  ol.route > li::before {
+    counter-increment: step; content: counter(step);
+    position: absolute; left: 0; top: 4px;
+    width: 22px; height: 22px; border-radius: 50%;
+    background: #23231f; color: #fff; font-size: 12px; font-weight: 500;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .spot-name { font-weight: 500; }
+  .spot-meta { font-size: 12px; color: #75756c; }
+  .leg {
+    margin: 2px 0 2px 34px; padding: 6px 10px;
+    background: #f7f7f4; border-left: 2px solid #e2e1da; border-radius: 0 6px 6px 0;
+    font-size: 12px; color: #57574f;
+    display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+  }
+  .leg .far { color: #b4472a; font-weight: 500; }
+  .leg .near { color: #3d6b4a; }
+  .badge {
+    display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 4px;
+    background: #eceae2; color: #57574f;
+  }
+  .badge.warn { background: #fbe9e4; color: #b4472a; }
+  .empty { color: #9a9a90; font-size: 13px; padding: 28px 0; text-align: center; }
+  .note {
+    font-size: 12px; color: #75756c; background: #fbfaf6;
+    border: 1px dashed #e2e1da; border-radius: 8px; padding: 10px 12px; margin-top: 14px;
+  }
+  .err { color: #b4472a; font-size: 12px; margin-top: 8px; }
+  /* 高德地图容器：必须有明确高度，否则地图不显示（AGENTS.md 渲染要点） */
+  #map { height: 320px; width: 100%; border-radius: 8px; overflow: hidden; }
+  code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; background: #f2f1ec; padding: 1px 4px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>旅游路线规划器</h1>
+  <p class="sub">把想去的地点贴进来，自动排出「耗时最短」的游玩顺序。距离为估算值（直线 × 1.35 道路系数），接入高德后换成真实路程。</p>
+
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>1. 想去的地点</h2>
+        <textarea id="input" spellcheck="false" placeholder="每行一个地点，支持两种写法：&#10;&#10;天安门广场&#10;故宫&#10;&#10;或者自带坐标：&#10;颐和园,39.9999,116.2755"></textarea>
+        <div class="toolbar">
+          <button class="ghost" id="btnSample">载入北京示例</button>
+          <button class="ghost" id="btnClear">清空</button>
+        </div>
+
+        <label>起点</label>
+        <select id="start"><option>（自动：第一个地点）</option></select>
+
+        <div class="row">
+          <div>
+            <label>每个点停留（分钟）</label>
+            <input id="stay" type="number" value="40" min="0" max="300" step="5">
+          </div>
+          <div>
+            <label>优化倾向</label>
+            <select id="prio">
+              <option value="4" selected>平衡（推荐）</option>
+              <option value="0">更省时间</option>
+              <option value="8">更少走路</option>
+            </select>
+          </div>
+        </div>
+        <div class="check">
+          <input type="checkbox" id="loop">
+          <label for="loop" style="margin:0">最后回到起点</label>
+        </div>
+
+        <button class="primary" id="btnCalc">计算最优路线</button>
+        <div class="err" id="err"></div>
+      </div>
+
+      <div class="card">
+        <h2>说明</h2>
+        <div style="font-size:12px;color:#57574f;line-height:1.8">
+          排序按<strong>时间</strong>算，但加了距离惩罚：<br>
+          · 超过 10km → 驾车/公交<br>
+          · 3–10km → 骑行<br>
+          · 3km 以内 → 步行<br>
+          不同段速度不同，所以不能只看公里数。<br>
+          10 个点以内用精确解（Held-Karp），更多用近似解（最近邻 + 2-opt）。<br>
+          「更省时间」会为了几分钟绕远路，「更少走路」路线更像人走的。
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>地图预览</h2>
+        <div id="map">地图加载中…</div>
+      </div>
+      <div class="card" id="resultCard">
+        <h2>2. 规划结果</h2>
+        <div id="result"><div class="empty">左边填好地点，点「计算最优路线」</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ===== ALGO START =====
+const R_EARTH = 6371;
+const ROAD_FACTOR = 1.35;
+
+function toRad(d) { return d * Math.PI / 180; }
+
+function haversine(a, b) {
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const s = Math.sin(dLat / 2) ** 2 +
+            Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R_EARTH * Math.asin(Math.sqrt(s));
+}
+
+function transportFor(km) {
+  if (km > 10) return { mode: "驾车/公交", speed: 28 };
+  if (km >= 3) return { mode: "骑行", speed: 14 };
+  return { mode: "步行", speed: 4.7 };
+}
+
+function legInfo(a, b) {
+  const straight = haversine(a, b);
+  const km = straight * ROAD_FACTOR;
+  const t = transportFor(km);
+  return { km: km, minutes: km / t.speed * 60, mode: t.mode };
+}
+
+// w = 距离惩罚权重：每多走 1km 额外记 w 分钟「折腾成本」。
+// w=0 纯时间最优，容易为了省几分钟绕远路；w 越大越倾向少走路、路线越像人走的。
+function buildTimeMatrix(spots, w) {
+  const n = spots.length;
+  const m = [];
+  for (let i = 0; i < n; i++) {
+    m.push(new Array(n).fill(0));
+  }
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const info = legInfo(spots[i], spots[j]);
+      const c = info.minutes + w * info.km;
+      m[i][j] = c;
+      m[j][i] = c;
+    }
+  }
+  return m;
+}
+
+// 精确解：Held-Karp 动态规划，起点固定为 first
+function heldKarp(m, first, loop) {
+  const n = m.length;
+  const idx = [];
+  for (let i = 0; i < n; i++) if (i !== first) idx.push(i);
+  const k = idx.length;
+  if (k === 0) return [first];
+  const FULL = 1 << k;
+  const INF = Infinity;
+  const dp = [];
+  const parent = [];
+  for (let s = 0; s < FULL; s++) {
+    dp.push(new Array(k).fill(INF));
+    parent.push(new Array(k).fill(-1));
+  }
+  for (let j = 0; j < k; j++) dp[1 << j][j] = m[first][idx[j]];
+  for (let s = 1; s < FULL; s++) {
+    for (let j = 0; j < k; j++) {
+      if (!(s & (1 << j))) continue;
+      const prev = s ^ (1 << j);
+      if (prev === 0) continue;
+      for (let i = 0; i < k; i++) {
+        if (!(prev & (1 << i))) continue;
+        const v = dp[prev][i] + m[idx[i]][idx[j]];
+        if (v < dp[s][j]) { dp[s][j] = v; parent[s][j] = i; }
+      }
+    }
+  }
+  let best = INF, bestJ = -1;
+  for (let j = 0; j < k; j++) {
+    let v = dp[FULL - 1][j];
+    if (loop) v += m[idx[j]][first];
+    if (v < best) { best = v; bestJ = j; }
+  }
+  const order = [];
+  let s = FULL - 1, j = bestJ;
+  while (j !== -1) {
+    order.push(idx[j]);
+    const pj = parent[s][j];
+    s ^= (1 << j);
+    j = pj;
+  }
+  order.reverse();
+  return [first].concat(order);
+}
+
+function tourCost(order, m, loop) {
+  let c = 0;
+  for (let i = 0; i + 1 < order.length; i++) c += m[order[i]][order[i + 1]];
+  if (loop && order.length > 1) c += m[order[order.length - 1]][order[0]];
+  return c;
+}
+
+function nearestNeighbor(m, first) {
+  const n = m.length;
+  const seen = new Array(n).fill(false);
+  const order = [first];
+  seen[first] = true;
+  for (let step = 1; step < n; step++) {
+    let best = -1, bestC = Infinity;
+    const cur = order[order.length - 1];
+    for (let j = 0; j < n; j++) {
+      if (seen[j]) continue;
+      if (m[cur][j] < bestC) { bestC = m[cur][j]; best = j; }
+    }
+    order.push(best); seen[best] = true;
+  }
+  return order;
+}
+
+function twoOpt(order, m, loop) {
+  let improved = true;
+  let best = order.slice();
+  let bestCost = tourCost(best, m, loop);
+  let guard = 0;
+  while (improved && guard++ < 400) {
+    improved = false;
+    for (let i = 1; i < best.length - 1; i++) {
+      for (let j = i + 1; j < best.length; j++) {
+        const cand = best.slice(0, i).concat(best.slice(i, j + 1).reverse(), best.slice(j + 1));
+        const c = tourCost(cand, m, loop);
+        if (c < bestCost - 1e-9) { best = cand; bestCost = c; improved = true; }
+      }
+    }
+  }
+  return best;
+}
+
+function planRoute(spots, opts) {
+  const stayMinutes = opts.stayMinutes, loop = opts.loop, first = opts.first || 0;
+  const w = (opts.weight === undefined) ? 2 : opts.weight;
+  const n = spots.length;
+  if (n === 0) return null;
+  if (n === 1) {
+    return { order: [0], legs: [], totalKm: 0, travelMinutes: 0, stayMinutes: stayMinutes, totalMinutes: stayMinutes, exact: true };
+  }
+  const m = buildTimeMatrix(spots, w);
+  const exact = n <= 12;
+  let order;
+  if (exact) {
+    order = heldKarp(m, first, loop);
+  } else {
+    const nn = nearestNeighbor(m, first);
+    order = twoOpt(nn, m, loop);
+  }
+  const legs = [];
+  let km = 0, mins = 0;
+  for (let i = 0; i + 1 < order.length; i++) {
+    const a = spots[order[i]], b = spots[order[i + 1]];
+    const info = legInfo(a, b);
+    legs.push({
+      from: order[i], to: order[i + 1],
+      fromName: a.name, toName: b.name,
+      km: info.km, straight: info.straight, minutes: info.minutes, mode: info.mode
+    });
+    km += info.km; mins += info.minutes;
+  }
+  if (loop) {
+    const a = spots[order[order.length - 1]], b = spots[order[0]];
+    const info = legInfo(a, b);
+    legs.push({
+      from: order[order.length - 1], to: order[0],
+      fromName: a.name, toName: b.name,
+      km: info.km, straight: info.straight, minutes: info.minutes, mode: info.mode, isReturn: true
+    });
+    km += info.km; mins += info.minutes;
+  }
+  return {
+    order: order, legs: legs,
+    totalKm: km, travelMinutes: mins,
+    stayMinutes: stayMinutes * n,
+    totalMinutes: mins + stayMinutes * n,
+    exact: exact
+  };
+}
+// ===== ALGO END =====
+
+const SPOTS = [
+  { name: "天安门广场", lat: 39.9087, lng: 116.3975 },
+  { name: "故宫",       lat: 39.9163, lng: 116.3972 },
+  { name: "景山公园",   lat: 39.9231, lng: 116.3961 },
+  { name: "北海公园",   lat: 39.9254, lng: 116.3867 },
+  { name: "什刹海",     lat: 39.9375, lng: 116.3850 },
+  { name: "鼓楼",       lat: 39.9407, lng: 116.3904 },
+  { name: "南锣鼓巷",   lat: 39.9366, lng: 116.4030 },
+  { name: "雍和宫",     lat: 39.9475, lng: 116.4173 },
+  { name: "国子监",     lat: 39.9467, lng: 116.4074 },
+  { name: "王府井",     lat: 39.9148, lng: 116.4106 },
+  { name: "前门大街",   lat: 39.8996, lng: 116.3977 },
+  { name: "天坛公园",   lat: 39.8822, lng: 116.4066 }
+];
+
+const SAMPLES = ["天安门广场","故宫","景山公园","北海公园","什刹海","雍和宫","南锣鼓巷","天坛公园"];
+
+const $ = id => document.getElementById(id);
+const inputEl = $("input"), startEl = $("start"), stayEl = $("stay"), loopEl = $("loop");
+const resultEl = $("result"), errEl = $("err");
+
+function lookup(name) {
+  const key = name.replace(/\s+/g, "");
+  return SPOTS.find(s => s.name.replace(/\s+/g, "") === key) ||
+         SPOTS.find(s => s.name.indexOf(name) >= 0 || name.indexOf(s.name) >= 0);
+}
+
+function parseSpots(text) {
+  const lines = text.split("\n").map(l => l.trim()).filter(Boolean);
+  const spots = [], unknown = [];
+  lines.forEach(line => {
+    const parts = line.split(/[,，]/).map(p => p.trim());
+    if (parts.length >= 3 && !isNaN(parseFloat(parts[1])) && !isNaN(parseFloat(parts[2]))) {
+      spots.push({ name: parts[0], lat: parseFloat(parts[1]), lng: parseFloat(parts[2]) });
+    } else {
+      const hit = lookup(parts[0]);
+      if (hit) spots.push({ name: hit.name, lat: hit.lat, lng: hit.lng });
+      else unknown.push(parts[0]);
+    }
+  });
+  return { spots, unknown };
+}
+
+function refreshStartOptions(spots) {
+  const cur = startEl.value;
+  startEl.innerHTML = '<option value="0">（自动：第一个地点）</option>' +
+    spots.map((s, i) => `<option value="${i}">${s.name}</option>`).join("");
+  if (cur && Number(cur) < spots.length) startEl.value = cur;
+}
+
+function fmtDur(min) {
+  const h = Math.floor(min / 60), m = Math.round(min % 60);
+  if (h === 0) return m + " 分钟";
+  return h + " 小时" + (m ? " " + m + " 分" : "");
+}
+
+function render(plan, spots) {
+  if (!plan) { resultEl.innerHTML = '<div class="empty">没有可用的地点</div>'; return; }
+  const order = plan.order;
+
+  let html = '<div class="stat">';
+  html += `<div><div class="k">总耗时</div><div class="v">${fmtDur(plan.totalMinutes)}</div></div>`;
+  html += `<div><div class="k">总路程（估算）</div><div class="v">${plan.totalKm.toFixed(1)}<span class="u">km</span></div></div>`;
+  html += `<div><div class="k">交通耗时</div><div class="v">${fmtDur(plan.travelMinutes)}</div></div>`;
+  html += `<div><div class="k">停留耗时</div><div class="v">${fmtDur(plan.stayMinutes)}</div></div>`;
+  html += '</div>';
+  html += `<div style="font-size:12px;color:#8a8a80;margin:6px 0 16px">` +
+          (plan.exact ? "精确解（10 点以内穷举最优）" : "近似解（点数较多，最近邻 + 2-opt）") +
+          `</div>`;
+
+  html += '<ol class="route">';
+  const legBefore = {};
+  plan.legs.forEach((l, i) => { legBefore[l.to] = i; });
+
+  order.forEach((si, pos) => {
+    if (pos > 0) {
+      const leg = plan.legs.find(l => l.to === si && !l.isReturn);
+      if (leg) {
+        const far = leg.km > 10;
+        html += `<div class="leg">` +
+          `<span class="${far ? 'far' : 'near'}">${leg.mode}</span>` +
+          `<span>${leg.km.toFixed(1)} km</span>` +
+          `<span>${Math.round(leg.minutes)} 分钟</span>` +
+          (far ? `<span class="badge warn">超过 10km</span>` : "") +
+          `</div>`;
+      }
+    }
+    const s = spots[si];
+    html += `<li>` +
+      `<div class="spot-name">${s.name}</div>` +
+      `<div class="spot-meta">停留约 ${stayEl.value} 分钟` +
+      (pos === 0 ? " · 起点" : "") + `</div>` +
+      `</li>`;
+  });
+
+  const ret = plan.legs.find(l => l.isReturn);
+  if (ret) {
+    html += `<div class="leg">` +
+      `<span class="${ret.km > 10 ? 'far' : 'near'}">${ret.mode}</span>` +
+      `<span>${ret.km.toFixed(1)} km</span>` +
+      `<span>${Math.round(ret.minutes)} 分钟</span>` +
+      `<span class="badge">返回 ${spots[plan.order[0]].name}</span>` +
+      `</div>`;
+  }
+  html += '</ol>';
+  html += `<div class="note">路程为直线距离 × 1.35 估算，交通方式按距离硬规则切换。接入高德后：路程换成真实路径规划，时间按实时路况计算。</div>`;
+  resultEl.innerHTML = html;
+}
+
+function calc() {
+  errEl.textContent = "";
+  const { spots, unknown } = parseSpots(inputEl.value);
+  if (unknown.length) errEl.textContent = "未识别：" + unknown.join("、") + "（示例库只含北京景点，接高德后任意地名都行）";
+  if (spots.length < 2) {
+    resultEl.innerHTML = '<div class="empty">至少填 2 个地点</div>';
+    return;
+  }
+  refreshStartOptions(spots);
+  const plan = planRoute(spots, {
+    stayMinutes: Number(stayEl.value) || 0,
+    loop: loopEl.checked,
+    first: Number(startEl.value) || 0,
+    weight: Number($("prio").value)
+  });
+  render(plan, spots);
+}
+
+$("btnCalc").addEventListener("click", calc);
+$("btnSample").addEventListener("click", () => { inputEl.value = SAMPLES.join("\n"); calc(); });
+$("btnClear").addEventListener("click", () => { inputEl.value = ""; resultEl.innerHTML = '<div class="empty">左边填好地点，点「计算最优路线」</div>'; errEl.textContent = ""; });
+inputEl.addEventListener("change", () => { const p = parseSpots(inputEl.value); if (p.spots.length) refreshStartOptions(p.spots); });
+</script>
+
+<!-- 高德地图：标出 SPOTS 里的北京景点（接入指南见 AGENTS.md） -->
+<script src="https://webapi.amap.com/loader.js"></script>
+<script>
+(function () {
+  var mapEl = $("map");
+
+  AMapLoader.load({
+    key: window.AMAP_CONFIG.key,
+    version: window.AMAP_CONFIG.version,
+    plugins: window.AMAP_CONFIG.plugins
+  }).then(function (AMap) {
+    var map = new AMap.Map("map", { zoom: 12, viewMode: "2D" });
+
+    // 把 SPOTS 的 12 个景点标到地图上，点上带序号和名字
+    // 高德用 GCJ-02 坐标，SPOTS 里就是 GCJ-02，不做转换
+    SPOTS.forEach(function (s, i) {
+      var marker = new AMap.Marker({
+        position: [s.lng, s.lat],
+        label: { content: (i + 1) + ". " + s.name, direction: "top" }
+      });
+      map.add(marker);
+    });
+
+    // 自动缩放到包含全部景点
+    map.setFitView();
+
+    map.on("complete", function () {
+      mapEl.textContent = ""; // 首屏渲染完成，清掉占位文字
+    });
+  }).catch(function (e) {
+    // 失败时给明确提示，不能白屏
+    mapEl.innerHTML = '<div style="padding:24px;color:#b4472a;font-size:13px">' +
+      "地图加载失败：" + (e && e.message ? e.message : "未知错误") +
+      "（检查网络或高德 Key 是否有效）</div>";
+  });
+})();
+</script>
+</body>
+</html>
